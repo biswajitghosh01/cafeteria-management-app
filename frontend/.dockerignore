@@ -1,0 +1,15 @@
+# Dependencies and build output are produced inside the image.
+node_modules/
+dist/
+.vite/
+*.tsbuildinfo
+
+# Local env files must never be baked in.
+.env
+.env.*
+!.env.example
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/

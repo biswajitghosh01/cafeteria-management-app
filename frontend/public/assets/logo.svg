@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 188 56" role="img" aria-label="OpsLedger">
+  <defs>
+    <linearGradient id="ol-mark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#6366f1"/>
+      <stop offset="1" stop-color="#4338ca"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Mark: ascending ledger bars with an accent data point -->
+  <rect x="0" y="0" width="56" height="56" rx="15" fill="url(#ol-mark)"/>
+  <rect x="13" y="30" width="7" height="12" rx="3.5" fill="#ffffff" opacity="0.92"/>
+  <rect x="24.5" y="23" width="7" height="19" rx="3.5" fill="#ffffff" opacity="0.96"/>
+  <rect x="36" y="16" width="7" height="26" rx="3.5" fill="#ffffff"/>
+  <circle cx="39.5" cy="11" r="3.6" fill="#f59e0b"/>
+
+  <!-- Wordmark -->
+  <text x="70" y="35.5" font-family="Inter, system-ui, -apple-system, 'Segoe UI', sans-serif"
+        font-size="23" font-weight="700" letter-spacing="-0.6">
+    <tspan fill="#0f172a">Ops</tspan><tspan fill="#4f46e5">Ledger</tspan>
+  </text>
+</svg>

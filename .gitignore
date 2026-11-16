@@ -1,0 +1,201 @@
+# =============================================================================
+# OpsLedger — what never belongs in version control
+#
+# Rules are grouped by area. Secrets and generated data come first, because a
+# mistake there is the expensive kind.
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# Secrets and environment
+# .env files hold real database passwords, JWT secrets and API keys.
+# Only the committed templates are kept.
+# -----------------------------------------------------------------------------
+.env
+.env.*
+!.env.example
+!.env.example.*
+# Same rule in any subdirectory (backend/.env, frontend/.env, ...)
+**/.env
+**/.env.*
+**/!.env.example
+
+# Local overrides used by editors and tooling
+*.local
+.env.local
+.env.*.local
+
+# -----------------------------------------------------------------------------
+# Python
+# -----------------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Virtual environments (any location)
+.venv/
+venv/
+ENV/
+env/
+.python-version
+
+# Test, type-check and lint caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.dmypy.json
+dmypy.json
+.tox/
+.nox/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+.cache/
+nosetests.xml
+
+# -----------------------------------------------------------------------------
+# Node / frontend
+# -----------------------------------------------------------------------------
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+frontend/coverage/
+*.tsbuildinfo
+.npm/
+.yarn/
+.pnpm-store/
+bun.lockb
+
+# -----------------------------------------------------------------------------
+# Application runtime data
+# These are created at runtime and must never be committed: they contain
+# business records, uploaded documents and log files.
+# -----------------------------------------------------------------------------
+backend/uploads/
+backend/logs/
+backend/data/
+backend/*.db
+backend/*.db-shm
+backend/*.db-wal
+backend/*.sqlite
+backend/*.sqlite3
+backend/*.sqlite3-shm
+backend/*.sqlite3-wal
+backend/*.log
+backend/*.log.*
+
+# Database dumps
+*.sql
+*.dump
+*.bak
+backup-*
+
+# -----------------------------------------------------------------------------
+# Credentials, certificates and keys
+# -----------------------------------------------------------------------------
+*.key
+*.pem
+*.p12
+*.pfx
+*.crt
+*.cer
+*.der
+*.jks
+*.keystore
+id_rsa
+id_rsa.pub
+id_ed25519
+id_ed25519.pub
+*.gpg
+*.asc
+# Local TLS certificates and the public CA certificate produced by
+# docker-compose.tls.yml or scripts/ssl-mkcert.sh. The CA private key never
+# leaves the Docker volume; the rest is per-machine state.
+deploy/certs/
+
+# -----------------------------------------------------------------------------
+# Logs and temporary files
+# -----------------------------------------------------------------------------
+*.log
+*.log.*
+logs/
+tmp/
+temp/
+*.tmp
+*.temp
+*.pid
+*.seed
+*.pid.lock
+
+# -----------------------------------------------------------------------------
+# OS and editor noise
+# -----------------------------------------------------------------------------
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+*.swp
+*.swo
+*~
+
+.idea/
+# VS Code: keep shared project settings, ignore personal/local state.
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+!.vscode/launch.json
+!.vscode/tasks.json
+*.sublime-workspace
+*.code-workspace
+.history/
+
+# -----------------------------------------------------------------------------
+# Agent and assistant configuration
+# -----------------------------------------------------------------------------
+.kilo/
+.kilocode/
+.opencode/
+.claude/
+.cursor/
+.aider*
+
+# -----------------------------------------------------------------------------
+# Docker
+# The generated .env is already ignored above; these are build artefacts.
+# -----------------------------------------------------------------------------
+docker-compose.override.yml
+*.dockerfile.bak
+
+# -----------------------------------------------------------------------------
+# Legacy generated installers
+# bootstrap.sh and server.sh are self-contained installers from an earlier
+# generation of this project. They embed a full snapshot of the source tree, so
+# they drift from the real code and add hundreds of kilobytes of duplicate
+# source. They are kept locally for reference but are not part of the product.
+# Delete the two files and this block if you do not need them.
+# -----------------------------------------------------------------------------
+/bootstrap.sh
+/server.sh

@@ -1,0 +1,85 @@
+name: ${COMPOSE_PROJECT_NAME:-opsledger}
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-opsledger}
+      POSTGRES_USER: ${POSTGRES_USER:-opsledger}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-opsledger} -d ${POSTGRES_DB:-opsledger}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    networks: [internal]
+
+  api:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+      DEBUG: ${DEBUG:-false}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-opsledger}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-opsledger}
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env}
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-720}
+      # The browser talks to nginx on the same origin, so only same-origin is
+      # required. Add other origins here if you expose the API separately.
+      BACKEND_CORS_ORIGINS: ${BACKEND_CORS_ORIGINS:-http://localhost:${WEB_PORT:-8080}}
+      APP_NAME: ${APP_NAME:-OpsLedger API}
+      COMPANY_NAME: ${COMPANY_NAME:-My Company}
+      DEFAULT_ADMIN_EMAIL: ${DEFAULT_ADMIN_EMAIL:-admin@example.com}
+      DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:-Admin@12345}
+      DEFAULT_COUNTER_EMAIL: ${DEFAULT_COUNTER_EMAIL:-counter@example.com}
+      DEFAULT_COUNTER_PASSWORD: ${DEFAULT_COUNTER_PASSWORD:-Counter@12345}
+      UPLOAD_ROOT: /app/data/uploads/documents
+      LOG_DIR: /app/data/logs
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-2}
+    volumes:
+      - api_uploads:/app/data/uploads
+      - api_logs:/app/data/logs
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [internal]
+
+  web:
+    build:
+      context: ./frontend
+      args:
+        VITE_PRODUCT_NAME: ${VITE_PRODUCT_NAME:-OpsLedger}
+        VITE_COMPANY_ID: ${VITE_COMPANY_ID:-default}
+        VITE_COMPANY_NAME: ${VITE_COMPANY_NAME:-My Company}
+        VITE_TITLE_MODIFIER: ${VITE_TITLE_MODIFIER:-Operations & Finance}
+        VITE_LOGO_URL: ${VITE_LOGO_URL:-/assets/logo-placeholder.svg}
+        VITE_BRAND_IMAGE_URL: ${VITE_BRAND_IMAGE_URL:-/assets/logo-placeholder.svg}
+        VITE_FAVICON_URL: ${VITE_FAVICON_URL:-/favicon.svg}
+        VITE_PRIMARY_COLOR: ${VITE_PRIMARY_COLOR:-#2f66ad}
+        VITE_ACCENT_COLOR: ${VITE_ACCENT_COLOR:-#b8892b}
+        VITE_GSTIN: ${VITE_GSTIN:-}
+        VITE_PAN: ${VITE_PAN:-}
+        VITE_ADDRESS: ${VITE_ADDRESS:-}
+        VITE_CONTACT_EMAIL: ${VITE_CONTACT_EMAIL:-}
+        VITE_CONTACT_PHONE: ${VITE_CONTACT_PHONE:-}
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-8080}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    networks: [internal]
+
+volumes:
+  db_data:
+  api_uploads:
+  api_logs:
+
+networks:
+  internal:
+    driver: bridge

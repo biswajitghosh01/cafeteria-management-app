@@ -1,0 +1,27 @@
+services:
+  certgen:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      target: certgen
+    environment:
+      CAROOT: /var/lib/mkcert
+      TLS_DOMAIN: ${TLS_DOMAIN:-}
+      TLS_IP: ${TLS_IP:-}
+      TLS_REGENERATE: ${TLS_REGENERATE:-0}
+    volumes:
+      - ./deploy/certs:/certs
+      - mkcert_ca:/var/lib/mkcert
+
+  web:
+    ports:
+      - "${WEB_TLS_PORT:-8443}:443"
+    volumes:
+      - ./frontend/nginx-tls.conf:/etc/nginx/conf.d/tls.conf:ro
+      - ./deploy/certs:/etc/nginx/certs:ro
+    depends_on:
+      certgen:
+        condition: service_completed_successfully
+
+volumes:
+  mkcert_ca:
