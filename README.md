@@ -1,6 +1,6 @@
 <div align="center">
 
-# OpsLedger
+# Cafeteria Management Application
 
 **Operations and finance in one console.**
 
