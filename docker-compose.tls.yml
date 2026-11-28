@@ -15,7 +15,7 @@ services:
 
   web:
     ports:
-      - "${WEB_TLS_PORT:-8443}:443"
+      - "${WEB_BIND_ADDRESS:-127.0.0.1}:${WEB_TLS_PORT:-8443}:443"
     volumes:
       - ./frontend/nginx-tls.conf:/etc/nginx/conf.d/tls.conf:ro
       - ./deploy/certs:/etc/nginx/certs:ro

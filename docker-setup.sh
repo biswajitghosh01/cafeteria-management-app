@@ -2,9 +2,8 @@
 #
 # docker-setup.sh — prepare and run the HTTP + mkcert/TLS Compose stack.
 #
-# Creates .env with freshly generated secrets if it does not exist, then builds
-# and starts the containers. The TLS compose service generates a mkcert CA and
-# certificate automatically on first startup.
+# Creates .env with generated application/database secrets if it does not exist,
+# then builds and starts the local HTTP + mkcert/TLS stack.
 #
 # Usage:
 #   ./docker-setup.sh                 # build and start in the background
@@ -82,7 +81,7 @@ TEARDOWN_ENV=""
 teardown() {
   if [[ -z "$TEARDOWN_ENV" ]]; then
     TEARDOWN_ENV="$(mktemp)"
-    printf 'SECRET_KEY=teardown\nPOSTGRES_PASSWORD=teardown\n' > "$TEARDOWN_ENV"
+    printf 'SECRET_KEY=teardown\nPOSTGRES_PASSWORD=teardown\nDEFAULT_ADMIN_EMAIL=admin@teardown.invalid\nDEFAULT_ADMIN_PASSWORD=teardown-admin-password\nDEFAULT_COUNTER_EMAIL=counter@teardown.invalid\nDEFAULT_COUNTER_PASSWORD=teardown-counter-password\n' > "$TEARDOWN_ENV"
   fi
   docker compose --env-file "$TEARDOWN_ENV" "${COMPOSE_FILES[@]}" "$@"
 }
@@ -118,7 +117,7 @@ else
   cp .env.example .env
   chmod 600 .env
 
-  # Replace the two blank required secrets in place. Using python keeps this
+  # Replace the blank generated secrets in place. Using python keeps this
   # portable across sed variants (BSD vs GNU).
   SECRET_KEY="$(openssl rand -hex 32)"
   POSTGRES_PASSWORD="$(openssl rand -hex 24)"
@@ -148,7 +147,7 @@ path.write_text("\n".join(lines) + "\n")
 PY
 
   ok "created .env with generated SECRET_KEY and POSTGRES_PASSWORD"
-  warn "set DEFAULT_ADMIN_PASSWORD / DEFAULT_COUNTER_PASSWORD before exposing this."
+  warn "set real seed account emails and unique passwords before starting."
 
   # PostgreSQL only applies POSTGRES_PASSWORD when it initialises the data
   # directory. If a db_data volume already exists from an earlier run, a freshly
@@ -162,11 +161,30 @@ PY
   fi
 fi
 
-# Fail loudly if either required secret is still blank.
-for key in SECRET_KEY POSTGRES_PASSWORD; do
+# Fail loudly if a required production secret or initial account password is
+# still blank. Values are read only for validation and are never printed.
+for key in SECRET_KEY POSTGRES_PASSWORD DEFAULT_ADMIN_EMAIL DEFAULT_ADMIN_PASSWORD DEFAULT_COUNTER_EMAIL DEFAULT_COUNTER_PASSWORD; do
   value="$(sed -n "s/^${key}=//p" .env | head -1)"
   [[ -n "$value" ]] || die "${key} is empty in .env. Set it before starting."
+  if [[ "$key" == "SECRET_KEY" && ${#value} -lt 32 ]]; then
+    die "SECRET_KEY must be at least 32 characters."
+  fi
+  if [[ "$key" == "POSTGRES_PASSWORD" && ${#value} -lt 24 ]]; then
+    die "POSTGRES_PASSWORD must be at least 24 characters."
+  fi
+  if [[ "$key" == DEFAULT_*_PASSWORD && ${#value} -lt 14 ]]; then
+    die "${key} must be at least 14 characters."
+  fi
 done
+
+ADMIN_PASSWORD="$(sed -n 's/^DEFAULT_ADMIN_PASSWORD=//p' .env | head -1)"
+COUNTER_PASSWORD="$(sed -n 's/^DEFAULT_COUNTER_PASSWORD=//p' .env | head -1)"
+[[ "$ADMIN_PASSWORD" != "$COUNTER_PASSWORD" ]] || die "Initial account passwords must differ."
+ADMIN_EMAIL="$(sed -n 's/^DEFAULT_ADMIN_EMAIL=//p' .env | head -1)"
+COUNTER_EMAIL="$(sed -n 's/^DEFAULT_COUNTER_EMAIL=//p' .env | head -1)"
+[[ "$ADMIN_EMAIL" != "$COUNTER_EMAIL" ]] || die "Initial account emails must differ."
+[[ "$ADMIN_EMAIL" != *@example.com && "$COUNTER_EMAIL" != *@example.com ]] || die "Use real seed account emails, not example.com addresses."
+[[ "$ADMIN_EMAIL" =~ ^[^@]+@[^@]+[.][^@]+$ && "$COUNTER_EMAIL" =~ ^[^@]+@[^@]+[.][^@]+$ ]] || die "Initial account emails must be valid email addresses."
 
 if [[ "$CHECK_ONLY" == "1" ]]; then
   WEB_PORT="$(sed -n 's/^WEB_PORT=//p' .env | head -1)"
@@ -239,7 +257,7 @@ cat <<SUMMARY
   Erase all  : ./docker-setup.sh --purge   (deletes the database)
 ────────────────────────────────────────────────────────────────
 
-  Change the seeded passwords after first login:
-    $(sed -n 's/^DEFAULT_ADMIN_EMAIL=//p' .env) / $(sed -n 's/^DEFAULT_ADMIN_PASSWORD=//p' .env)
+  Initial account credentials are configured in .env.
+  Keep that file private and change the seed passwords after first login.
 ────────────────────────────────────────────────────────────────
 SUMMARY

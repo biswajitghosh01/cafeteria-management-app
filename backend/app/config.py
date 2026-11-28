@@ -1,7 +1,9 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import EmailStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
 
 
 PLACEHOLDER_MARKERS = ("ChangeThisStrongPassword", "replace-me", "changeme")
@@ -15,21 +17,21 @@ class Settings(BaseSettings):
     app_name: str = "OpsLedger API"
     company_name: str = "My Company"
     environment: str = "development"
-    debug: bool = True
+    debug: bool = False
 
     host: str = "0.0.0.0"
     port: int = 8000
 
     database_url: str = ""
     secret_key: str = "dev-only-insecure-key-change-me"
-    access_token_expire_minutes: int = 720
+    access_token_expire_minutes: int = 60
     algorithm: str = "HS256"
 
     backend_cors_origins: str = "http://localhost:5173"
 
-    default_admin_email: str = "admin@example.com"
+    default_admin_email: EmailStr = "admin@example.com"
     default_admin_password: str = "Admin@12345"
-    default_counter_email: str = "counter@example.com"
+    default_counter_email: EmailStr = "counter@example.com"
     default_counter_password: str = "Counter@12345"
 
     log_dir: str = "./logs"
@@ -117,6 +119,56 @@ class Settings(BaseSettings):
     @property
     def is_sqlite(self) -> bool:
         return self.resolved_database_url.startswith("sqlite")
+
+    @model_validator(mode="after")
+    def validate_production_settings(self) -> "Settings":
+        if self.environment not in {"development", "production", "test"}:
+            raise ValueError("ENVIRONMENT must be development, test, or production.")
+        if self.environment != "production":
+            return self
+
+        if self.debug:
+            raise ValueError("DEBUG must be false in production.")
+        if len(self.secret_key) < 32 or any(
+            marker.lower() in self.secret_key.lower()
+            for marker in PLACEHOLDER_MARKERS
+        ):
+            raise ValueError(
+                "Production SECRET_KEY must be a unique random value of at least 32 characters."
+            )
+        database_url = make_url(self.resolved_database_url)
+        if database_url.drivername != "postgresql+asyncpg":
+            raise ValueError("Production requires a PostgreSQL DATABASE_URL.")
+        if database_url.password is None or len(database_url.password) < 24:
+            raise ValueError("Production PostgreSQL passwords must be at least 24 characters.")
+
+        emails = (
+            str(self.default_admin_email).lower(),
+            str(self.default_counter_email).lower(),
+        )
+        if any(email.endswith("@example.com") for email in emails):
+            raise ValueError("Set real seed account emails in production.")
+        if emails[0] == emails[1]:
+            raise ValueError("Production administrator and counter emails must differ.")
+
+        passwords = (
+            self.default_admin_password,
+            self.default_counter_password,
+        )
+        if any(
+            len(password) < 14
+            or any(marker.lower() in password.lower() for marker in PLACEHOLDER_MARKERS)
+            or password in {"Admin@12345", "Counter@12345"}
+            for password in passwords
+        ):
+            raise ValueError(
+                "Production seed passwords must be unique random values of at least 14 characters."
+            )
+        if passwords[0] == passwords[1]:
+            raise ValueError("Production administrator and counter passwords must differ.")
+        if "*" in self.cors_origins:
+            raise ValueError("Wildcard CORS origins are not allowed in production.")
+        return self
 
 
 @lru_cache

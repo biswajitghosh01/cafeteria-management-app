@@ -117,35 +117,36 @@ trail, and no per-seat pricing games.
 | Backend   | FastAPI, SQLAlchemy 2 (async), Alembic, Pydantic v2, gunicorn   |
 | Database  | PostgreSQL 16 (SQLite for zero-configuration development)       |
 | Documents | ReportLab (PDF), openpyxl (XLSX)                                |
-| Delivery  | Docker Compose (API, web, Postgres) with nginx and mkcert TLS    |
+| Delivery  | Docker Compose (API, web, Postgres), nginx and optional local mkcert TLS |
 
 ## Quick start
 
-The container setup is the shortest path to a running instance. It builds the
-images, starts PostgreSQL, creates the schema and seeds the first accounts.
+The Docker setup builds the images, starts PostgreSQL, creates the schema and
+seeds the first accounts. Set unique values for each required secret, real
+account emails and initial passwords in `.env`; do not use development
+credentials in production.
 
 ```bash
-cp .env.example .env      # then set SECRET_KEY and POSTGRES_PASSWORD
+cp .env.example .env
+# Generate distinct random values and put them in the matching .env entries:
+openssl rand -hex 32      # SECRET_KEY and POSTGRES_PASSWORD (run separately)
+openssl rand -hex 24      # each initial password (run separately)
+chmod 600 .env
 ./docker-setup.sh
 ```
 
-`docker-setup.sh` builds and starts the mkcert generator with the app, creating
-TLS files in `deploy/certs/` automatically. Open <https://localhost:8443>.
-Import `deploy/certs/rootCA.pem` into your device's trust store once to remove
-the browser warning. Plain HTTP remains available at <http://localhost:8080>.
-Set optional `TLS_DOMAIN` / `TLS_IP` values in `.env` before first startup to
-include your LAN hostname or address in the certificate.
+`docker-setup.sh` is a local convenience: it starts the mkcert certificate
+generator and serves <https://localhost:8443>. Import
+`deploy/certs/rootCA.pem` into the local trust store to remove the browser
+warning. HTTP is also available at <http://localhost:8080>. This locally trusted
+certificate is not for public production use; see
+[Production deployment](#production-deployment) for public TLS guidance.
 
-Sign in with the seeded administrator:
+Sign in with the administrator and counter credentials you set in `.env`.
 
-| Role          | Email               | Password      |
-| ------------- | ------------------- | ------------- |
-| Administrator | `admin@example.com` | `Admin@12345` |
-| Counter       | `counter@example.com` | `Counter@12345` |
-
-**Change both passwords immediately.** They are created only on the first start,
-so changing them later has no effect on existing accounts — change them by
-signing in.
+Seed accounts are created only if they do not already exist. Changing these
+environment values later does not change existing account passwords; update
+those through the application's user-management screens.
 
 ### Managing the stack
 
@@ -154,14 +155,14 @@ signing in.
 ./docker-setup.sh --build    # build images without starting
 ./docker-setup.sh --logs     # follow logs
 ./docker-setup.sh --down     # stop, keeping the database
-./docker-setup.sh --purge    # stop and delete containers and Docker volumes
+./docker-setup.sh --purge    # destructive: also deletes database/uploads/log volumes
 ```
 
 ### How the pieces fit
 
 - **certgen** builds pinned mkcert in Docker and creates the local CA and TLS
   certificate on startup. The CA private key stays in a Docker volume.
-- **web** (nginx) serves the built SPA over HTTP and HTTPS and proxies `/api/`
+- **web** (nginx) serves the built SPA over HTTP and proxies `/api/`
   to the API container, so the browser sees one origin and no CORS is needed.
 - **api** runs gunicorn with uvicorn workers. `bootstrap_db.py` creates the
   schema once before any worker starts, avoiding a race between workers.
@@ -181,8 +182,15 @@ it to `.env` and edit.
 | ------------------- | ------------------------------------------ |
 | `SECRET_KEY`        | Signs JWT access tokens. Rotate to log everyone out. |
 | `POSTGRES_PASSWORD` | Password for the application's database role. |
+| `DEFAULT_ADMIN_EMAIL` | Initial administrator login email. |
+| `DEFAULT_ADMIN_PASSWORD` | Strong initial password for the seeded administrator. |
+| `DEFAULT_COUNTER_EMAIL` | Initial counter login email. |
+| `DEFAULT_COUNTER_PASSWORD` | Strong initial password for the seeded counter account. |
 
-Generate values with `openssl rand -hex 32` and `openssl rand -hex 24`.
+Generate unique values with `openssl rand -hex 32` for the signing key and
+`openssl rand -hex 24` for the database and each seed password. Production
+startup rejects placeholder account emails, weak seed passwords, debug mode,
+wildcard CORS and non-PostgreSQL databases.
 
 ### Product identity
 
@@ -258,15 +266,16 @@ that component and rename labels to match another jurisdiction.
 | ---------------------------- | ------------- | -------------------------------- |
 | `ENVIRONMENT`                | `production`  | `production` rejects placeholder databases |
 | `DEBUG`                      | `false`       | FastAPI debug mode               |
-| `ACCESS_TOKEN_EXPIRE_MINUTES`| `720`         | Session length                   |
+| `ACCESS_TOKEN_EXPIRE_MINUTES`| `60`          | Session length                   |
 | `LOG_LEVEL`                  | `INFO`        | Python log level                 |
 | `WEB_CONCURRENCY`            | `2`           | Gunicorn workers per API container |
+| `WEB_BIND_ADDRESS`           | `127.0.0.1`   | Keep loopback-only for production |
 | `WEB_PORT`                   | `8080`        | Host port for the app            |
 | `BACKEND_CORS_ORIGINS`       | `http://localhost:8080` | Must include the browser origin |
 | `COMPOSE_PROJECT_NAME`       | `opsledger`   | Only change to run parallel instances |
 
-> Changing `WEB_PORT` also requires updating `BACKEND_CORS_ORIGINS`, or browser
-> requests will be rejected.
+> The default frontend and API are same-origin. Set `BACKEND_CORS_ORIGINS` only
+> when the API is intentionally exposed on a separate origin.
 
 ### Rebranding a running instance
 
@@ -465,345 +474,73 @@ cd backend && alembic --version   # migrations tooling (see below)
 
 ## Production deployment
 
-`./deploy.sh` provisions a fresh Ubuntu host: PostgreSQL, the Python virtualenv,
-the built frontend, a systemd service and an Nginx site with an optional
-Let's Encrypt certificate.
+Docker Compose is the supported production deployment method. The former
+Ubuntu/systemd/Apache installation scripts have been removed; `setup.sh` remains
+for local development.
 
-```bash
-sudo ./deploy.sh --domain finance.example.com
-sudo ./deploy.sh --domain 192.168.1.20 --no-ssl   # LAN or bare IP
-sudo ./deploy.sh --no-web                         # API only on 127.0.0.1:8000
-sudo ./deploy.sh --dry-run --domain finance.example.com
-```
+### Configure and start
 
-It installs to `/opt/opsledger` by default (override with `--app-dir`) and writes
-the database password to `backend/.env`.
+1. Install Docker Engine and the Docker Compose v2 plugin on the deployment host.
+2. Create and secure the environment file:
 
-```bash
-sudo ./uninstall.sh --dry-run   # show what would be removed
-sudo ./uninstall.sh             # remove app, service and site; keep the database
-sudo ./uninstall.sh --purge     # also drop the database and role
-```
+   ```bash
+   cp .env.example .env
+   chmod 600 .env
+   ```
 
-The database is preserved unless `--purge` is given. Uploads are deleted with the
-application directory unless `--remove-data` is used, which saves a copy to
-`./uninstall-uploads-<timestamp>` first.
+   Set a unique `SECRET_KEY`, `POSTGRES_PASSWORD`, real administrator/counter
+   emails and distinct seed passwords. Use random values, with at least 32
+   characters for `SECRET_KEY`, 24 for `POSTGRES_PASSWORD` and 14 for each seed
+   password.
+   Do not use the development passwords or commit `.env`.
+3. Validate the Compose configuration and start the services:
 
-### Updating an existing server
+   ```bash
+   docker compose config --quiet
+   docker compose up -d --build
+   docker compose ps
+   ```
 
-Prefer a reviewed Git pull followed by a rebuild:
+   The web port defaults to `127.0.0.1` only. Keep `WEB_BIND_ADDRESS` on
+   loopback in production. The API and PostgreSQL are not published on host
+   ports. Persistent database, upload and log data use named Docker volumes. Do
+   not run `docker compose down --volumes` unless you intend to delete that data.
+4. Put a TLS-terminating reverse proxy or managed load balancer in front of the
+   web service. For a proxy on the same host, the default upstream is
+   `http://127.0.0.1:8080`; preserve the original `Host`, `X-Forwarded-For` and
+   `X-Forwarded-Proto` headers. The bundled nginx forwards the original HTTP or
+   HTTPS scheme to the API. Configure publicly trusted certificates and their
+   renewal at that proxy. If the API is deliberately exposed on a separate
+   origin, set `BACKEND_CORS_ORIGINS` to the exact frontend origin.
+5. Verify the deployment at the public HTTPS address and confirm backups can be
+   restored before entering business data.
 
-```bash
-cd /opt/opsledger
-sudo -u www-data git pull --ff-only origin main
-
-# only if backend dependencies changed
-cd backend && .venv/bin/pip install -r requirements.txt
-
-# only if frontend dependencies or code changed
-cd ../frontend && npm ci --no-audit --no-fund && npm run build
-
-cd .. && sudo systemctl restart opsledger-api
-curl -fsS https://finance.example.com/api/health
-```
-
-Always take a database backup first:
-
-```bash
-sudo env POSTGRES_DB=opsledger bash deploy/scripts/backup.sh
-```
-
-Never run `git reset --hard` on a production server, and keep the pre-deployment
-backup until the updated service has been verified.
+For subsequent application updates, take a database and upload backup first,
+then run `docker compose pull db`, `docker compose build --pull` and
+`docker compose up -d`. Check `docker compose ps` and
+`docker compose logs --tail=100`. Keep the prior backup until the updated
+application has been verified.
 
 ## Serving over HTTPS
 
-The app works fine over plain HTTP, but browsers are increasingly hostile to it:
-clipboard, service workers, and any future geolocation or camera feature require
-a **secure context**, and a login form that posts a password over `http://` is a
-bad idea on anything other than a loopback address.
-
-This section covers the three realistic ways to get there:
-
-| Situation                                | Use                                    |
-| ---------------------------------------- | -------------------------------------- |
-| A real domain on a public server         | [Let's Encrypt](#option-a--lets-encrypt-real-domain) |
-| LAN, a bare IP, or a staging box         | [mkcert](#option-b--mkcert-locally-trusted-certificates) |
-| Quick local check only                   | [A self-signed cert](#option-c--self-signed-quick-and-dirty) |
-
-The short version: **use Let's Encrypt when you can, and mkcert when you can't.**
-
-### Option A — Let's Encrypt (real domain)
-
-This is what `./deploy.sh` already does for you. If you passed `--domain
-counter.example.com`, certbot obtained a certificate and Nginx was configured to
-redirect HTTP to HTTPS. Nothing further is needed.
-
-To renew manually, or to add a certificate to an existing host:
-
-```bash
-sudo apt-get install -y certbot python3-certbot-nginx
-sudo certbot --nginx -d counter.example.com
-sudo certbot renew --dry-run     # verify auto-renewal works
-```
-
-Certificates live in `/etc/letsencrypt/live/<domain>/` and auto-renew twice a day.
-The Apache equivalent is `python3-certbot-apache`, already wired into
-`deploy/scripts/deploy-ubuntu.sh`.
-
-**Why not use this everywhere?** Let's Encrypt needs a public DNS record pointing
-at the host and inbound port 80. A cafeteria running on `192.168.1.20` has
-neither, and that is exactly the case mkcert solves.
-
-### Option B — mkcert (locally trusted certificates)
-
-mkcert creates a private certificate authority, installs it into the system and
-browser trust stores, then issues certificates for any hostname you like —
-including `localhost`, `127.0.0.1`, and made-up LAN names. Browsers show a normal
-padlock with **no warning**, because the CA is trusted locally.
-
-This is the right answer for a machine on the counter network, a demo laptop, or
-a pre-production box where a real domain is not available.
-
-#### 1. Install mkcert
-
-```bash
-# macOS
-brew install mkcert
-brew install nss          # only needed for Firefox
-
-# Debian / Ubuntu
-sudo apt-get install -y libnss3-tools
-curl -JLO "https://dl.filippo.io/mkcert/latest?for=linux/amd64"
-chmod +x mkcert-v*-linux-amd64
-sudo mv mkcert-v*-linux-amd64 /usr/local/bin/mkcert
-
-# Windows (PowerShell)
-choco install mkcert
-```
-
-#### 2. Create and install the local CA
-
-```bash
-mkcert -install
-```
-
-This prints the CA root path (for example
-`~/Library/Application Support/mkcert/rootCA.pem`) and adds it to the system and
-Firefox trust stores. **Copy `rootCA.pem` to every device that will open the
-app** and install it there too — that is what makes the certificate trusted on
-the other machines, not just the one that generated it.
-
-#### 3. Issue a certificate on the host
-
-For a host-generated certificate (for example, for bare-metal Nginx), use:
-
-```bash
-# For the Docker Compose stack (recommended)
-./scripts/ssl-mkcert.sh --domain counter.local --docker
-
-# For a bare-metal Nginx install
-./scripts/ssl-mkcert.sh --domain counter.local --nginx
-
-# Just print the certificate, do not touch any config
-./scripts/ssl-mkcert.sh --domain counter.local --print-only
-```
-
-It creates `deploy/certs/` containing `cert.pem`, `key.pem`, and the public
-`rootCA.pem`. By default, certificates are valid for 10 years.
-
-Doing it by hand instead:
-
-```bash
-mkdir -p deploy/certs
-mkcert -cert-file deploy/certs/cert.pem \
-       -key-file  deploy/certs/key.pem \
-       counter.local localhost 127.0.0.1 ::1 192.168.1.20
-```
-
-#### 4a. Wire it into Docker Compose
-
-The Docker Compose TLS override builds a certificate-generator stage from the
-frontend Dockerfile. On its first start, it generates a certificate for
-`localhost`, `127.0.0.1`, and `::1`; the web container waits for this to finish.
-The setup script builds and starts this automatically:
+The base Compose stack serves HTTP on a loopback-only port so a host reverse
+proxy can terminate public TLS. The optional `docker-compose.tls.yml` overlay
+uses mkcert for **local and trusted-device testing only**:
 
 ```bash
 ./docker-setup.sh
 ```
 
-You can also start it directly with Compose:
+It generates a local CA and certificate in `deploy/certs/` and serves
+`https://localhost:8443`. Install `deploy/certs/rootCA.pem` on each test device
+that needs to trust the certificate. Keep the `mkcert_ca` Docker volume if you
+want to retain that local CA. Do not use mkcert certificates for an internet-
+facing deployment; use a publicly trusted certificate at the reverse proxy or
+load balancer instead.
 
-```bash
-docker compose -f docker-compose.yml -f docker-compose.tls.yml up -d --build
-```
-
-The certificate and public CA are written to `deploy/certs/`; the CA private
-key stays in a Docker-managed volume. To include a LAN hostname or IP, set
-`TLS_DOMAIN` and/or `TLS_IP` in `.env` before first startup. Import
-`deploy/certs/rootCA.pem` into the trust store on this machine and any client
-devices, then open <https://localhost:8443> (or the value of `WEB_TLS_PORT`).
-The original HTTP port remains available.
-
-To regenerate the certificate after changing names, run
-`TLS_REGENERATE=1 docker compose -f docker-compose.yml -f docker-compose.tls.yml run --rm certgen`,
-then restart the web service. Keep the `mkcert_ca` volume: deleting it creates a
-new CA, which must be trusted again on all client devices.
-
-#### 4b. Wire it into a bare-metal Nginx install
-
-`./deploy.sh` already writes a site config. Point it at the mkcert files:
-
-```bash
-sudo mkdir -p /etc/nginx/certs
-sudo cp deploy/certs/cert.pem deploy/certs/key.pem /etc/nginx/certs/
-
-sudo tee /etc/nginx/sites-available/opsledger-tls > /dev/null <<'NGINX'
-server {
-    listen 80;
-    server_name counter.local;
-    return 301 https://$host$request_uri;
-}
-
-server {
-    listen 443 ssl;
-    http2 on;
-    server_name counter.local;
-
-    ssl_certificate     /etc/nginx/certs/cert.pem;
-    ssl_certificate_key /etc/nginx/certs/key.pem;
-    ssl_protocols       TLSv1.2 TLSv1.3;
-
-    add_header Strict-Transport-Security "max-age=31536000" always;
-
-    root /opt/opsledger/frontend/dist;
-    index index.html;
-
-    location /api/ {
-        proxy_pass http://127.0.0.1:8000/api/;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_read_timeout 300s;
-    }
-
-    location / { try_files $uri $uri/ /index.html; }
-}
-NGINX
-
-sudo ln -s /etc/nginx/sites-available/opsledger-tls /etc/nginx/sites-enabled/
-sudo nginx -t && sudo systemctl reload nginx
-```
-
-Note `X-Forwarded-Proto $scheme`: the API trusts it to build correct absolute
-URLs, and the app's own links are same-origin, so no CORS change is required.
-
-#### 5. Trust the CA on the other devices
-
-Each counter tablet, phone, or office laptop needs the root CA once. For the
-Docker setup, use `deploy/certs/rootCA.pem`; for host-generated certificates,
-use the path printed by `mkcert -CAROOT`:
-
-- **macOS** — double-click `rootCA.pem`, add it to the *login* or *System* keychain,
-  then set it to **Always Trust** for SSL.
-- **Windows** — `certutil -addstore -f Root rootCA.pem`
-- **Linux** — `sudo cp rootCA.pem /usr/local/share/ca-certificates/mkcert.crt && sudo update-ca-certificates`
-- **Firefox** — mkcert handles this automatically if `certutil` is installed; on
-  another machine use *Settings → Privacy & Security → Certificates → Import*.
-- **iOS / Android** — email the file to the device and install it as a
-  configuration profile. On iOS also enable it under
-  *Settings → General → About → Certificate Trust Settings*.
-
-Without this step the site works but shows a warning on every other device, which
-trains staff to click through warnings — worse than plain HTTP.
-
-#### 6. Regenerating
-
-mkcert certificates are files, not a running service. To rotate:
-
-```bash
-./scripts/ssl-mkcert.sh --domain counter.local --docker   # rewrites deploy/certs
-docker compose restart web
-```
-
-mkcert certificates are valid for 10 years and 825 days respectively for the
-browser limit; there is no renewal cron to forget about.
-
-### Option C — Self-signed (quick and dirty)
-
-Fine for a five-minute check. Every browser will warn, so it is not suitable for
-anything staff use daily.
-
-```bash
-openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
-  -keyout deploy/certs/key.pem -out deploy/certs/cert.pem \
-  -subj "/CN=counter.local" \
-  -addext "subjectAltName=DNS:counter.local,IP:127.0.0.1"
-```
-
-Then wire the files in exactly as in Option B. The only difference is the
-warning: users must click *Advanced → Proceed*.
-
-### Choosing a port
-
-The Docker stack publishes `WEB_PORT` (default 8080) for HTTP. Add a TLS port
-in `.env`:
-
-```bash
-WEB_TLS_PORT=8443
-```
-
-and reference it in `BACKEND_CORS_ORIGINS` if the browser talks to the API on a
-different origin:
-
-```bash
-BACKEND_CORS_ORIGINS=https://localhost:8443,http://localhost:8080
-```
-
-For a real deployment on 443, run the container with `NET_BIND_SERVICE` or map
-`443:443`, and let the reverse proxy own the public ports.
-
-### Verifying the setup
-
-```bash
-# Certificate chain and expiry
-openssl s_client -connect localhost:8443 -servername counter.local </dev/null
-
-# The app responds over TLS
-curl -fsS https://localhost:8443/api/health
-
-# HSTS is being sent
-curl -sI https://localhost:8443 | grep -i strict-transport
-```
-
-If `curl` complains about the certificate, add `--cacert
-deploy/certs/rootCA.pem` (or `--insecure` for a one-off check, never in a script
-you keep).
-
-### HTTPS troubleshooting
-
-| Symptom | Cause | Fix |
-| --- | --- | --- |
-| `ERR_CERT_AUTHORITY_INVALID` in Chrome | The mkcert root CA is not trusted on that machine | Install `rootCA.pem` and set it to Always Trust |
-| Works on the host, warns on the tablet | Per-device trust store | Copy the CA to each device |
-| `net::ERR_CERT_COMMON_NAME_INVALID` | Certificate issued for a different hostname | Re-run mkcert with the exact name users type, including `localhost` and the LAN IP |
-| Redirect loop | Both HTTP and HTTPS blocks proxy `/api/` | Keep the proxy only in the TLS block |
-| API builds `http://` URLs in exports | `X-Forwarded-Proto` not set | Add `proxy_set_header X-Forwarded-Proto $scheme;` |
-| `413 Request Entity Too Large` on upload | TLS block missing `client_max_body_size` | Set it in the HTTPS `server` block, not just the HTTP one |
-
-### HTTPS security notes
-
-- Never commit `deploy/certs/` or any `*.pem` / `*.key`. `.gitignore` already
-  covers this; verify before your first commit.
-- mkcert's root CA is a real, trusted CA **on every machine where you run
-  `mkcert -install`**. Treat `rootCA.pem`'s private key as a secret. Anyone with
-  it can forge certificates for any site on those machines.
-- For anything internet-facing with a real domain, prefer Let's Encrypt. A
-  private CA has no revocation story and browsers cannot check it.
-- Keep `Strict-Transport-Security` once you are sure HTTPS is stable; dropping it
-  later means a downgrade window for existing visitors.
+For local LAN testing only, set `WEB_BIND_ADDRESS=0.0.0.0` and add the LAN
+hostname or IP to `TLS_DOMAIN` or `TLS_IP`. Restrict access with a firewall and
+restore the loopback bind before production deployment.
 
 ## Data, security and backups
 
@@ -819,16 +556,28 @@ you keep).
 
 ### Backups
 
-Back up three things: the database, `backend/.env`, and the uploads directory.
-Losing the database loses the books; losing `.env` loses the encryption key for
-sessions and the database credentials.
+Back up the database, the root `.env` file and the `api_uploads` Docker volume.
+Store backups outside the repository, restrict access to them, encrypt off-host
+copies and periodically test a restore. Losing `.env` loses the JWT signing key
+and database credentials; rotating the signing key invalidates active tokens.
 
 ```bash
-# Database
-sudo env POSTGRES_DB=opsledger bash deploy/scripts/backup.sh
+BACKUP_DIR="$HOME/opsledger-backups"
+PROJECT_NAME="${COMPOSE_PROJECT_NAME:-$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' .env | head -1)}"
+PROJECT_NAME="${PROJECT_NAME:-opsledger}"
+mkdir -p "$BACKUP_DIR"
+chmod 700 "$BACKUP_DIR"
+install -m 600 .env "$BACKUP_DIR/.env"
 
-# Docker stack
-docker compose exec -T db pg_dump -U opsledger opsledger | gzip > backup.sql.gz
+# Database
+docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' \
+  | gzip > "$BACKUP_DIR/db-$(date +%F).sql.gz"
+
+# Uploaded documents
+docker run --rm \
+  -v "${PROJECT_NAME}_api_uploads:/data:ro" \
+  -v "$BACKUP_DIR:/backup" alpine:3.21 \
+  tar -czf "/backup/uploads-$(date +%F).tar.gz" -C /data .
 ```
 
 ## Database and migrations
@@ -861,16 +610,15 @@ frontend/
     styles/globals.css The design system
   public/assets/       Logo and brand assets (logo.svg, mark.svg)
   scripts/theme.mjs    Derives the theme colour from an SVG logo
-  Dockerfile           Multi-stage build: Vite build, mkcert, then nginx
+  Dockerfile           Multi-stage build: Vite, local mkcert certgen, nginx
   nginx.conf           Serves the SPA and proxies /api
   nginx-tls.conf       HTTPS server block with the security headers
   docker/mkcert-entrypoint.sh Generates TLS certificates in Docker
 deploy/
-  scripts/             Local setup, Ubuntu deployment, database backup
-  systemd/             API service unit
-  apache/              Apache virtual host
+  scripts/             Local setup and PostgreSQL backup helper
+  certs/               Ignored local mkcert certificate artifacts
 scripts/
-  ssl-mkcert.sh        Issue a locally trusted certificate from the host
+  ssl-mkcert.sh        Local certificate helper
 docker-compose.yml     Postgres + API + web
 docker-compose.tls.yml mkcert generator, TLS config and certificate mounts
 docker-setup.sh        Prepare .env, build and run the stack

@@ -53,7 +53,7 @@ ENV CAROOT=/var/lib/mkcert
 ENTRYPOINT ["/usr/local/bin/mkcert-entrypoint"]
 
 # ---- runtime stage ---------------------------------------------------------
-FROM nginx:1.27-alpine AS runtime
+FROM nginx:stable-alpine AS runtime
 
 # The API base URL is baked into the bundle as "/api"; nginx routes it to the
 # backend container, so no CORS is needed in the default single-origin setup.
