@@ -27,6 +27,7 @@ spreadsheets.
 - [Tech stack](#tech-stack)
 - [Quick start](#quick-start)
 - [Configuration](#configuration)
+- [Updating the application](#updating-the-application)
 - [Customising the brand](#customising-the-brand)
 - [Docker development](#docker-development)
 - [Production deployment](#production-deployment)
@@ -164,8 +165,6 @@ bash docker-setup.sh --purge        # destructive: also deletes database/uploads
 bash docker-setup.sh --update-app   # rebuild & restart api/web only (db untouched)
 ```
 
-Seed account credentials are printed at API startup (see `docker compose logs api`).
-
 ### How the pieces fit
 
 - **certgen** builds pinned mkcert in Docker and creates the local CA and TLS
@@ -178,6 +177,26 @@ Seed account credentials are printed at API startup (see `docker compose logs ap
 - Uploads and logs live in the `api_uploads` and `api_logs` volumes.
 
 `GET /api/health` returns `{"status": "ok", ...}` once the API is ready.
+
+## Updating the application
+
+Use the `--update-app` flag to rebuild and restart only the application containers
+(API and web) while keeping the database running. This preserves all data and
+minimizes downtime.
+
+```bash
+# Pull latest code, then:
+bash docker-setup.sh --update-app
+```
+
+Or manually with Docker Compose:
+
+```bash
+docker compose build api web
+docker compose up -d --no-deps api web
+```
+
+The database container stays up — no data loss, no re-seeding needed.
 
 ## Configuration
 
@@ -483,12 +502,6 @@ Docker Compose is the only supported deployment method.
    origin, set `BACKEND_CORS_ORIGINS` to the exact frontend origin.
 5. Verify the deployment at the public HTTPS address and confirm backups can be
    restored before entering business data.
-
-For subsequent application updates, take a database and upload backup first,
-then run `docker compose pull db`, `docker compose build --pull` and
-`docker compose up -d`. Check `docker compose ps` and
-`docker compose logs --tail=100`. Keep the prior backup until the updated
-application has been verified.
 
 ## Serving over HTTPS
 
