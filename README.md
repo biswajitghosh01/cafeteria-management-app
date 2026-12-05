@@ -28,7 +28,7 @@ spreadsheets.
 - [Quick start](#quick-start)
 - [Configuration](#configuration)
 - [Customising the brand](#customising-the-brand)
-- [Local development](#local-development)
+- [Docker development](#docker-development)
 - [Production deployment](#production-deployment)
 - [Serving over HTTPS](#serving-over-https)
 - [Data, security and backups](#data-security-and-backups)
@@ -115,7 +115,7 @@ trail, and no per-seat pricing games.
 | --------- | -------------------------------------------------------------- |
 | Frontend  | React 19, TypeScript, Vite, React Router, axios, lucide-react   |
 | Backend   | FastAPI, SQLAlchemy 2 (async), Alembic, Pydantic v2, gunicorn   |
-| Database  | PostgreSQL 16 (SQLite for zero-configuration development)       |
+| Database  | PostgreSQL 16                                                    |
 | Documents | ReportLab (PDF), openpyxl (XLSX)                                |
 | Delivery  | Docker Compose (API, web, Postgres), nginx and optional local mkcert TLS |
 
@@ -132,15 +132,20 @@ cp .env.example .env
 openssl rand -hex 32      # SECRET_KEY and POSTGRES_PASSWORD (run separately)
 openssl rand -hex 24      # each initial password (run separately)
 chmod 600 .env
-./docker-setup.sh
+bash docker-setup.sh
 ```
 
-`docker-setup.sh` is a local convenience: it starts the mkcert certificate
+`docker-setup.sh` is a Docker-based convenience: it starts the mkcert certificate
 generator and serves <https://localhost:8443>. Import
 `deploy/certs/rootCA.pem` into the local trust store to remove the browser
 warning. HTTP is also available at <http://localhost:8080>. This locally trusted
 certificate is not for public production use; see
 [Production deployment](#production-deployment) for public TLS guidance.
+
+Seed account credentials are printed at API startup — view with:
+```bash
+docker compose logs api | head -5
+```
 
 Sign in with the administrator and counter credentials you set in `.env`.
 
@@ -151,12 +156,15 @@ those through the application's user-management screens.
 ### Managing the stack
 
 ```bash
-./docker-setup.sh --check    # verify Docker and .env; changes nothing else
-./docker-setup.sh --build    # build images without starting
-./docker-setup.sh --logs     # follow logs
-./docker-setup.sh --down     # stop, keeping the database
-./docker-setup.sh --purge    # destructive: also deletes database/uploads/log volumes
+bash docker-setup.sh --check        # verify Docker and .env; changes nothing else
+bash docker-setup.sh --build        # build images without starting
+bash docker-setup.sh --logs         # follow logs
+bash docker-setup.sh --down         # stop, keeping the database
+bash docker-setup.sh --purge        # destructive: also deletes database/uploads/log volumes
+bash docker-setup.sh --update-app   # rebuild & restart api/web only (db untouched)
 ```
+
+Seed account credentials are printed at API startup (see `docker compose logs api`).
 
 ### How the pieces fit
 
@@ -417,66 +425,27 @@ enough contrast for white text. In that case either pick a deeper shade of the
 same hue for `VITE_PRIMARY_COLOR`, or accept that the UI will fall back to the
 default scale for text-bearing surfaces.
 
-## Local development
+## Docker development
 
-### First-time setup
-
-```bash
-./setup.sh
-```
-
-This installs missing host tooling, creates `backend/.venv`, installs the Python
-and frontend dependencies, generates `backend/.env` with a fresh `SECRET_KEY`, and
-prints the commands to start both servers. Existing `.env` files and virtual
-environments are preserved.
+Docker Compose is the only supported way to run the application. Install
+Docker Engine and the Docker Compose v2 plugin, then configure the environment
+and start the complete stack:
 
 ```bash
-./setup.sh --check              # report what is missing; change nothing
-./setup.sh --no-start           # prepare everything but do not launch servers
-./setup.sh --backend-only       # skip frontend dependencies
-./setup.sh --frontend-only      # skip backend setup
-./setup.sh --postgres           # configure a local PostgreSQL database
+cp .env.example .env
+# Set unique secrets, real account emails, and strong initial passwords in .env.
+chmod 600 .env
+docker compose up -d --build
 ```
 
-### Run the two servers
-
-```bash
-# Terminal 1 — API
-cd backend && source .venv/bin/activate
-uvicorn app.main:app --reload --port 8000
-
-# Terminal 2 — web
-cd frontend && npm run dev
-```
-
-Open <http://localhost:5173>. API docs are at <http://localhost:8000/docs>.
-
-### Python version
-
-The pinned dependencies (`pydantic-core`, `asyncpg`) publish no wheels for Python
-3.15, so `requirements.txt` installs on **Python 3.10 through 3.14**. On a machine
-whose default `python3` is newer, `setup.sh` installs a supported interpreter via
-Homebrew or the system package manager and uses it, rather than attempting a slow
-source build.
-
-```bash
-./setup.sh --with-python
-# or pick a version explicitly
-PYTHON_BIN="$(brew --prefix python@3.13)/bin/python3.13" ./setup.sh
-```
-
-### Useful commands
-
-```bash
-cd frontend && npm run build      # production bundle
-cd backend && alembic --version   # migrations tooling (see below)
-```
+Open <http://localhost:8080>. The API, frontend, and PostgreSQL database all run
+in containers; no host Python, Node.js, or PostgreSQL installation is needed.
+Use `docker compose logs -f` to follow logs and `docker compose down` to stop the
+stack without deleting persistent data.
 
 ## Production deployment
 
-Docker Compose is the supported production deployment method. The former
-Ubuntu/systemd/Apache installation scripts have been removed; `setup.sh` remains
-for local development.
+Docker Compose is the only supported deployment method.
 
 ### Configure and start
 
@@ -528,7 +497,7 @@ proxy can terminate public TLS. The optional `docker-compose.tls.yml` overlay
 uses mkcert for **local and trusted-device testing only**:
 
 ```bash
-./docker-setup.sh
+bash docker-setup.sh
 ```
 
 It generates a local CA and certificate in `deploy/certs/` and serves
@@ -615,13 +584,10 @@ frontend/
   nginx-tls.conf       HTTPS server block with the security headers
   docker/mkcert-entrypoint.sh Generates TLS certificates in Docker
 deploy/
-  scripts/             Local setup and PostgreSQL backup helper
   certs/               Ignored local mkcert certificate artifacts
-scripts/
-  ssl-mkcert.sh        Local certificate helper
 docker-compose.yml     Postgres + API + web
 docker-compose.tls.yml mkcert generator, TLS config and certificate mounts
-docker-setup.sh        Prepare .env, build and run the stack
+docker-setup.sh        Docker-based local setup and stack helper
 ```
 
 ## Scope and limitations

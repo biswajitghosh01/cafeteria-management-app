@@ -33,6 +33,11 @@ services:
       BACKEND_CORS_ORIGINS: ${BACKEND_CORS_ORIGINS:-http://localhost:${WEB_PORT:-8080}}
       APP_NAME: ${APP_NAME:-OpsLedger API}
       COMPANY_NAME: ${COMPANY_NAME:-My Company}
+      # Seed account credentials (set in .env):
+      #   DEFAULT_ADMIN_EMAIL=admin@yourcompany.com
+      #   DEFAULT_ADMIN_PASSWORD=<generated 14+ char password>
+      #   DEFAULT_COUNTER_EMAIL=counter@yourcompany.com
+      #   DEFAULT_COUNTER_PASSWORD=<generated 14+ char password>
       DEFAULT_ADMIN_EMAIL: ${DEFAULT_ADMIN_EMAIL:?Set DEFAULT_ADMIN_EMAIL in .env}
       DEFAULT_ADMIN_PASSWORD: ${DEFAULT_ADMIN_PASSWORD:?Set DEFAULT_ADMIN_PASSWORD in .env}
       DEFAULT_COUNTER_EMAIL: ${DEFAULT_COUNTER_EMAIL:?Set DEFAULT_COUNTER_EMAIL in .env}

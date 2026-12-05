@@ -7,6 +7,10 @@
 # race. SKIP_STARTUP_DDL then tells the app not to repeat it.
 set -e
 
+echo "[entrypoint] Seed accounts:"
+echo "  Admin:    ${DEFAULT_ADMIN_EMAIL} / ${DEFAULT_ADMIN_PASSWORD}"
+echo "  Counter:  ${DEFAULT_COUNTER_EMAIL} / ${DEFAULT_COUNTER_PASSWORD}"
+
 if [ "${SKIP_BOOTSTRAP:-0}" != "1" ]; then
   echo "[entrypoint] bootstrapping database schema"
   python bootstrap_db.py

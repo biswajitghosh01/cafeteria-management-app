@@ -6,13 +6,14 @@
 # then builds and starts the local HTTP + mkcert/TLS stack.
 #
 # Usage:
-#   ./docker-setup.sh                 # build and start in the background
-#   ./docker-setup.sh --check         # verify Docker and .env only
-#   ./docker-setup.sh --build         # build images without starting
-#   ./docker-setup.sh --logs          # follow logs of a running stack
-#   ./docker-setup.sh --down          # stop and remove containers
-#   ./docker-setup.sh --purge         # stop and delete containers AND volumes
-#   ./docker-setup.sh --no-start      # build images without starting services
+#   bash docker-setup.sh                 # build and start in the background
+#   bash docker-setup.sh --check         # verify Docker and .env only
+#   bash docker-setup.sh --build         # build images without starting
+#   bash docker-setup.sh --logs          # follow logs of a running stack
+#   bash docker-setup.sh --down          # stop and remove containers
+#   bash docker-setup.sh --purge         # stop and delete containers AND volumes
+#   bash docker-setup.sh --no-start      # build images without starting services
+#   bash docker-setup.sh --update-app    # rebuild & restart api/web only (db untouched)
 #   -h, --help                        # show this help
 #
 set -Eeuo pipefail
@@ -41,6 +42,7 @@ FOLLOW_LOGS=0
 DOWN=0
 PURGE=0
 NO_START=0
+UPDATE_APP=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -48,9 +50,10 @@ while [[ $# -gt 0 ]]; do
     --build)     BUILD_ONLY=1 ;;
     --logs)      FOLLOW_LOGS=1 ;;
     --down)      DOWN=1 ;;
-    --purge)     PURGE=1 ;;
-    --no-start)  NO_START=1 ;;
-    -h|--help)   usage ;;
+  --purge)         PURGE=1 ;;
+    --no-start)      NO_START=1 ;;
+    --update-app)    UPDATE_APP=1 ;;
+    -h|--help)       usage ;;
     *)           die "unknown option: $1 (try --help)" ;;
   esac
   shift
@@ -100,6 +103,14 @@ if [[ "$DOWN" == "1" ]]; then
   exit 0
 fi
 
+if [[ "$UPDATE_APP" == "1" ]]; then
+  step "Updating app containers only (database untouched)"
+  docker compose "${COMPOSE_FILES[@]}" build api web
+  docker compose "${COMPOSE_FILES[@]}" up -d --no-deps api web
+  ok "app containers rebuilt and restarted; database unchanged"
+  exit 0
+fi
+
 if [[ "$FOLLOW_LOGS" == "1" ]]; then
   step "Following logs (Ctrl-C to stop)"
   teardown logs -f --tail=100
@@ -117,34 +128,16 @@ else
   cp .env.example .env
   chmod 600 .env
 
-  # Replace the blank generated secrets in place. Using python keeps this
-  # portable across sed variants (BSD vs GNU).
+  # Replace only the generated secret fields; both values are hex strings.
   SECRET_KEY="$(openssl rand -hex 32)"
   POSTGRES_PASSWORD="$(openssl rand -hex 24)"
-  SECRET_KEY="$SECRET_KEY" POSTGRES_PASSWORD="$POSTGRES_PASSWORD" python3 - <<'PY'
-import os
-import pathlib
-
-path = pathlib.Path(".env")
-text = path.read_text()
-secrets = {
-    "SECRET_KEY": os.environ["SECRET_KEY"],
-    "POSTGRES_PASSWORD": os.environ["POSTGRES_PASSWORD"],
-}
-lines = []
-seen = set()
-for line in text.splitlines():
-    key = line.split("=", 1)[0].strip()
-    if key in secrets and not line.startswith("#"):
-        lines.append(f"{key}={secrets[key]}")
-        seen.add(key)
-    else:
-        lines.append(line)
-for key, value in secrets.items():
-    if key not in seen:
-        lines.append(f"{key}={value}")
-path.write_text("\n".join(lines) + "\n")
-PY
+  env_tmp="$(mktemp .env.XXXXXX)"
+  sed \
+    -e "s|^SECRET_KEY=.*|SECRET_KEY=${SECRET_KEY}|" \
+    -e "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=${POSTGRES_PASSWORD}|" \
+    .env > "$env_tmp"
+  mv "$env_tmp" .env
+  chmod 600 .env
 
   ok "created .env with generated SECRET_KEY and POSTGRES_PASSWORD"
   warn "set real seed account emails and unique passwords before starting."
@@ -156,7 +149,7 @@ PY
   if docker volume ls --format '{{.Name}}' | grep -qx "${project}_db_data"; then
     warn "an existing database volume was found but .env was just regenerated."
     warn "the new POSTGRES_PASSWORD will not match it, and the API will fail to connect."
-    warn "either restore the previous .env, or start clean with: ./docker-setup.sh --purge"
+    warn "either restore the previous .env, or start clean with: bash docker-setup.sh --purge"
     die "refusing to start against a mismatched database volume"
   fi
 fi
@@ -253,8 +246,8 @@ cat <<SUMMARY
   Certificate: deploy/certs/cert.pem
   Trust CA   : deploy/certs/rootCA.pem (install on this device)
   Logs       : docker compose -f docker-compose.yml -f docker-compose.tls.yml logs -f
-  Stop       : ./docker-setup.sh --down
-  Erase all  : ./docker-setup.sh --purge   (deletes the database)
+  Stop       : bash docker-setup.sh --down
+  Erase all  : bash docker-setup.sh --purge   (deletes the database)
 ────────────────────────────────────────────────────────────────
 
   Initial account credentials are configured in .env.

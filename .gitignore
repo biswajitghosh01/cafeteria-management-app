@@ -128,8 +128,8 @@ id_ed25519.pub
 *.gpg
 *.asc
 # Local TLS certificates and the public CA certificate produced by
-# docker-compose.tls.yml or scripts/ssl-mkcert.sh. The CA private key never
-# leaves the Docker volume; the rest is per-machine state.
+# docker-compose.tls.yml. The CA private key never leaves the Docker volume;
+# the rest is per-machine state.
 deploy/certs/
 
 # -----------------------------------------------------------------------------
